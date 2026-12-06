@@ -22,6 +22,7 @@ from runeflow.features import GENERATION_COLUMNS_HISTORICAL_ONLY, build_pipeline
 from runeflow.features.flags import enabled_flag_labels, feature_flag_enabled
 from runeflow.models.extreme_high import ExtremeHighModel
 from runeflow.models.extreme_low import ExtremeLowModel
+from runeflow.models.spike_classifier import SpikeClassifierModel
 from runeflow.models.xgboost_quantile import XGBoostQuantileModel
 from runeflow.ports.store import DataStore
 from runeflow.zones.config import ZoneConfig
@@ -121,6 +122,11 @@ class TrainService:
         ext_high_metrics = ext_high.train(X_train_imp, y_train, X_val_imp, y_val, sample_weight)
         ext_low_metrics = ext_low.train(X_train_imp, y_train, X_val_imp, y_val, sample_weight)
 
+        spike_clf: SpikeClassifierModel | None = None
+        if feature_flag_enabled("RUNEFLOW_ENABLE_SPIKE_CLASSIFIER"):
+            spike_clf = SpikeClassifierModel()
+            spike_clf.train(X_train_imp, y_train, X_val_imp, y_val, sample_weight)
+
         metrics: dict[str, Any] = {
             "xgboost_quantile": xgb_metrics,
             "extreme_high": ext_high_metrics,
@@ -138,6 +144,9 @@ class TrainService:
             # Save all three models + artifacts
             for model in (xgb_model, ext_high, ext_low):
                 model.save(self._store, zone)
+
+            if spike_clf is not None:
+                spike_clf.save(self._store, zone)
 
             import json
             import pickle

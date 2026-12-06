@@ -54,6 +54,7 @@ class ConditionGatedStrategy(EnsembleStrategy):
         predictions: dict[str, pd.DataFrame],
         features: pd.DataFrame,
         weather_uncertainty_factor: float | np.ndarray = 1.0,
+        spike_probability: np.ndarray | None = None,
     ) -> pd.DataFrame:
         """
         Combine component model predictions.
@@ -67,6 +68,11 @@ class ConditionGatedStrategy(EnsembleStrategy):
             The feature DataFrame used for condition detection.
         weather_uncertainty_factor:
             Scalar or 1-D array of length N to widen uncertainty intervals.
+        spike_probability:
+            Optional 1-D array of P(spike) from the spike classifier.  When given,
+            the P50 forecast is soft-blended toward the extreme-high model by this
+            probability (better than the fixed time-of-day gating).  When omitted,
+            the legacy time-of-day conditions are used.
 
         Returns
         -------
@@ -87,55 +93,42 @@ class ConditionGatedStrategy(EnsembleStrategy):
         n = len(p50)
 
         # ── Condition detection ─────────────────────────────────────────
-        is_spike = np.zeros(n, dtype=bool)
         is_dip = np.zeros(n, dtype=bool)
 
         cols = features.columns
-        if "is_evening_peak" in cols:
-            is_spike |= features["is_evening_peak"].to_numpy().astype(bool)
-        if "is_solar_cliff" in cols:
-            is_spike |= features["is_solar_cliff"].to_numpy().astype(bool)
         if "is_solar_midday" in cols:
             is_dip |= features["is_solar_midday"].to_numpy().astype(bool)
         if "is_night_valley" in cols:
             is_dip |= features["is_night_valley"].to_numpy().astype(bool)
 
-        has_condition = is_spike | is_dip
-
-        # ── Extreme model selection ─────────────────────────────────────
-        # Spike takes precedence when overlapping conditions occur
-        # (e.g. hour 15 is both is_solar_midday and is_solar_cliff).
         ext_high_arr = ext_high["prediction"].to_numpy() if ext_high is not None else p50
         ext_low_arr = ext_low["prediction"].to_numpy() if ext_low is not None else p50
-        ext_pred = np.where(
-            is_spike,
-            ext_high_arr,
-            np.where(is_dip, ext_low_arr, p50),
-        )
+
+        # ── Spike gating: learned classifier (soft) or legacy time-of-day ──
+        if spike_probability is not None:
+            p_spike = np.clip(np.asarray(spike_probability, dtype=float), 0.0, 1.0)
+        else:
+            is_spike = np.zeros(n, dtype=bool)
+            if "is_evening_peak" in cols:
+                is_spike |= features["is_evening_peak"].to_numpy().astype(bool)
+            if "is_solar_cliff" in cols:
+                is_spike |= features["is_solar_cliff"].to_numpy().astype(bool)
+            p_spike = is_spike.astype(float)
+
+        # ── Blended prediction ─────────────────────────────────────────
+        # Soft-blend P50 toward extreme-high by spike probability.
+        prediction = p50 * (1.0 - p_spike) + ext_high_arr * p_spike
+        # Dips: blend toward extreme-low where not already a spike.
+        dip_mask = is_dip & (p_spike < 0.5)
+        prediction = np.where(dip_mask, p50 * self._xgb_w + ext_low_arr * self._ext_w, prediction)
 
         # ── Model agreement ─────────────────────────────────────────────
-        # Use a 3-element stack [p50, p50, ext_pred] to match the original's
-        # [p50, knn, extreme] stabiliser (knn≈p50, knn_weight=0 in blend).
+        ext_pred = np.where(p_spike > 0.5, ext_high_arr, np.where(is_dip, ext_low_arr, p50))
         stack = np.stack([p50, p50, ext_pred], axis=0)
         pred_std = np.std(stack, axis=0)
         pred_mean = np.mean(stack, axis=0)
         relative_std = pred_std / (np.abs(pred_mean) + 1e-8)
         model_agreement = np.clip(1 - relative_std * 5, 0, 1)
-
-        # ── Adaptive weighting ─────────────────────────────────────────
-        xgb_w = np.where(has_condition, self._xgb_w, 1.0)
-        ext_w = np.where(has_condition, self._ext_w, 0.0)
-
-        # Extra weight to extreme during disagreement at condition hours
-        disagree_cond = (model_agreement < 0.5) & has_condition
-        xgb_w = np.where(disagree_cond, 0.5, xgb_w)
-        ext_w = np.where(disagree_cond, 0.5, ext_w)
-
-        total_w = xgb_w + ext_w
-        xgb_w = xgb_w / total_w
-        ext_w = ext_w / total_w
-
-        prediction = xgb_w * p50 + ext_w * ext_pred
 
         # ── Interval widening ───────────────────────────────────────────
         disagree_factor = 1 + 0.5 * (1 - model_agreement)

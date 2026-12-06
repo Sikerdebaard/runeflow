@@ -163,6 +163,34 @@ class TestConditionGatedStrategy:
         # Uncertainty should be larger with higher factor
         assert out_2x["uncertainty"].mean() >= out_1x["uncertainty"].mean()
 
+    def test_spike_probability_soft_blends_extreme_high(self):
+        """spike_probability soft-blends P50 toward extreme_high."""
+        n = 4
+        p50, ext_high = 50.0, 100.0
+        strategy = ConditionGatedStrategy()
+        preds = {
+            "xgboost_quantile": _pred_df(n, p50),
+            "extreme_high": _pred_df(n, ext_high),
+        }
+        features = _feature_df(n)  # no time-of-day conditions
+        p_spike = np.array([0.0, 0.5, 1.0, 0.25])
+        out = strategy.combine(preds, features, spike_probability=p_spike)
+        expected = p50 * (1 - p_spike) + ext_high * p_spike
+        assert np.allclose(out["prediction"].to_numpy(), expected)
+
+    def test_spike_probability_none_falls_back_to_time_gating(self):
+        """Without spike_probability, a spike-hour (evening_peak) still blends up."""
+        n = 10
+        p50, ext_high = 55.0, 90.0
+        strategy = ConditionGatedStrategy(xgboost_weight=0.70, extreme_weight=0.30)
+        preds = {
+            "xgboost_quantile": _pred_df(n, p50),
+            "extreme_high": _pred_df(n, ext_high),
+        }
+        features = _feature_df(n, evening_peak=True)
+        out = strategy.combine(preds, features)
+        assert out["prediction"].mean() > p50
+
 
 # ── SimpleWeightedStrategy ────────────────────────────────────────────────────
 

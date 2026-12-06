@@ -23,6 +23,7 @@ FLAG_LABELS: dict[str, str] = {
     "RUNEFLOW_ENABLE_NED_SUPPLY": "ned_supply",
     "RUNEFLOW_ENABLE_TSO_GENERATION": "tso_generation",
     "RUNEFLOW_ENABLE_FLOWS": "cross_border_flows",
+    "RUNEFLOW_ENABLE_SPIKE_CLASSIFIER": "spike_classifier",
 }
 
 _FALSY = {"0", "false", "no", "off"}

@@ -239,6 +239,46 @@ class TestExtremeLowModel:
 # ── MODEL_REGISTRY ────────────────────────────────────────────────────────────
 
 
+class TestSpikeClassifierModel:
+    def test_name(self):
+        from runeflow.models.spike_classifier import SpikeClassifierModel
+
+        assert SpikeClassifierModel().name == "spike_classifier"
+
+    def test_not_trained_initially(self):
+        from runeflow.models.spike_classifier import SpikeClassifierModel
+
+        assert not SpikeClassifierModel().is_trained
+
+    def test_train_and_predict_proba(self):
+        from runeflow.models.spike_classifier import SpikeClassifierModel
+
+        X, y = _make_Xy()
+        m = SpikeClassifierModel()
+        m.train(X, y)
+        assert m.is_trained
+        assert m.threshold > 0
+        out = m.predict(X)
+        assert "spike_probability" in out.columns
+        assert (out["spike_probability"] >= 0).all()
+        assert (out["spike_probability"] <= 1).all()
+
+    def test_save_and_load(self, tmp_path):
+        from runeflow.adapters.store.parquet import ParquetStore
+        from runeflow.models.spike_classifier import SpikeClassifierModel
+
+        X, y = _make_Xy()
+        m = SpikeClassifierModel()
+        m.train(X, y)
+        store = ParquetStore(tmp_path)
+        m.save(store, zone="NL")
+
+        m2 = SpikeClassifierModel()
+        assert m2.load(store, "NL")
+        assert m2.is_trained
+        assert m2.threshold == m.threshold
+
+
 class TestXGBoostQuantileModelExtra:
     def test_train_with_sample_weight(self, fast_xgb_model):
         """Passing sample_weight as a Series exercises _train_single lines 95-96."""

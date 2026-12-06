@@ -30,6 +30,7 @@ from runeflow.features import INFERENCE_WARMUP_DAYS, build_pipeline
 from runeflow.features.flags import feature_flag_enabled
 from runeflow.models.extreme_high import ExtremeHighModel
 from runeflow.models.extreme_low import ExtremeLowModel
+from runeflow.models.spike_classifier import SpikeClassifierModel
 from runeflow.models.xgboost_quantile import XGBoostQuantileModel
 from runeflow.ports.store import DataStore
 from runeflow.ports.supplemental import SupplementalDataPort
@@ -69,6 +70,7 @@ def _run_forecast_worker(
     features: list[str],
     zone_cfg: ZoneConfig,
     label: str = "det",
+    spike_classifier: SpikeClassifierModel | None = None,
 ) -> dict[pd.Timestamp, dict]:
     """
     Autoregressive inference loop for a single weather scenario.
@@ -169,7 +171,13 @@ def _run_forecast_worker(
         if ext_low.is_trained:
             preds_map["extreme_low"] = ext_low.predict(X_row)
 
-        combined = ensemble_strategy.combine(preds_map, X_row, weather_uncertainty_factor=uf)
+        spike_prob = None
+        if spike_classifier is not None and spike_classifier.is_trained:
+            spike_prob = spike_classifier.predict(X_row)["spike_probability"].to_numpy()
+
+        combined = ensemble_strategy.combine(
+            preds_map, X_row, weather_uncertainty_factor=uf, spike_probability=spike_prob
+        )
 
         point = combined.iloc[0]
 
@@ -264,10 +272,12 @@ class InferenceService:
 
         logger.info("Loading models for zone=%s...", zone)
         xgb, ext_high, ext_low, imputer, features, model_version = self._load_models(zone)
+        spike_clf = self._load_spike_classifier(zone)
         logger.info(
-            "Models loaded: xgb=ok, ext_high=%s, ext_low=%s, features=%d",
+            "Models loaded: xgb=ok, ext_high=%s, ext_low=%s, spike_clf=%s, features=%d",
             "ok" if ext_high.is_trained else "untrained",
             "ok" if ext_low.is_trained else "untrained",
+            "ok" if spike_clf is not None else "off",
             len(features),
         )
 
@@ -413,6 +423,7 @@ class InferenceService:
             features,
             self._zone_cfg,
             label="deterministic",
+            spike_classifier=spike_clf,
         )
         logger.info("Deterministic forecast done (%d points)", len(det_results))
 
@@ -447,6 +458,7 @@ class InferenceService:
                     features,
                     self._zone_cfg,
                     f"member_{i:02d}",
+                    spike_classifier=spike_clf,
                 )
                 for i, member in enumerate(members_to_run)
             )
@@ -518,6 +530,17 @@ class InferenceService:
         except Exception as exc:
             logger.warning("Supplemental '%s' load failed: %s", key, exc)
             return None
+
+    def _load_spike_classifier(self, zone: str) -> SpikeClassifierModel | None:
+        """Load the spike classifier if the feature flag is enabled and it is trained."""
+        if not feature_flag_enabled("RUNEFLOW_ENABLE_SPIKE_CLASSIFIER"):
+            return None
+        clf = SpikeClassifierModel()
+        if clf.load(self._store, zone):
+            logger.info("  SpikeClassifierModel ok (threshold=%.0f)", clf.threshold)
+            return clf
+        logger.info("  SpikeClassifierModel not found — falling back to time-gated blend")
+        return None
 
     # ------------------------------------------------------------------
     def _load_models(
