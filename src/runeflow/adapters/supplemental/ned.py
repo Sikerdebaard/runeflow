@@ -187,7 +187,9 @@ class NedAdapter(SupplementalDataPort):
             if not body.get("hydra:view", {}).get("hydra:next"):
                 break
             page += 1
-            time.sleep(0.3)
+            # NED rate-limit is 200 requests / 5 min (40/min).  Sleep ~1.7s between
+            # pages to stay just under it and avoid 429 backoff loops.
+            time.sleep(1.7)
 
         return records
 
