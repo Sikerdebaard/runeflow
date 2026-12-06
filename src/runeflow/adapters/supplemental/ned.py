@@ -13,6 +13,7 @@ from datetime import timedelta
 
 import pandas as pd
 import requests
+from loguru import logger
 
 from runeflow.exceptions import AuthenticationError, DownloadError
 from runeflow.ports.supplemental import SupplementalDataPort
@@ -20,9 +21,21 @@ from runeflow.ports.supplemental import SupplementalDataPort
 _BASE_URL = "https://api.ned.nl/v1/utilizations"
 _SUPPORTED_ZONES = {"NL"}
 
+# Production (activity=Providing) electricity type IDs → short column label.
+# These are the fuel/source breakdown used to build supply-side features.
+_PRODUCTION_TYPES: dict[int, str] = {
+    27: "total",  # ElectricityMix — total production + CO₂ emission
+    18: "gas",  # FossilGasPower (marginal fuel)
+    19: "coal",  # FossilHardCoal
+    20: "nuclear",  # Nuclear (baseload)
+    1: "wind_onshore",  # Wind op land
+    51: "wind_offshore",  # Wind op zee (WindOffshoreC)
+    2: "solar",  # Zonne-energie
+}
+
 
 class NedAdapter(SupplementalDataPort):
-    """NED.nl historical electricity utilization and 9-day consumption forecast."""
+    """NED.nl historical electricity load + production, and 7-day forecasts."""
 
     def __init__(self, api_key: str) -> None:
         if not api_key:
@@ -60,10 +73,132 @@ class NedAdapter(SupplementalDataPort):
             data = data[["forecast_kWh"]].rename(columns={"forecast_kWh": "ned_forecast_kwh"})
         return data
 
+    def download_production(
+        self,
+        zone: str,
+        start: datetime.date,
+        end: datetime.date,
+    ) -> pd.DataFrame | None:
+        """Download historical electricity production by fuel type (measured).
+
+        Returns a wide DataFrame indexed by ``validfrom`` (UTC) with one
+        ``ned_prod_<label>_mw`` column per fuel type plus ``ned_emission_<label>_kg``
+        where the API reports CO₂.
+        """
+        if not self.supports_zone(zone):
+            return None
+        return self._download_types(_PRODUCTION_TYPES, classification=2, start=start, end=end)
+
+    def download_production_forecast(self, zone: str) -> pd.DataFrame | None:
+        """Download the 7-day electricity production forecast by fuel type."""
+        if not self.supports_zone(zone):
+            return None
+        today = datetime.date.today()
+        return self._download_types(
+            _PRODUCTION_TYPES,
+            classification=1,
+            start=today,
+            end=today + timedelta(days=7),
+        )
+
     # ── Internal helpers ──────────────────────────────────────────────────────
 
-    def _download_historical(self, start: datetime.date, end: datetime.date) -> pd.DataFrame | None:
-        """Download historical hourly utilization, paged monthly."""
+    def _download_types(
+        self,
+        types: dict[int, str],
+        *,
+        classification: int,
+        start: datetime.date,
+        end: datetime.date,
+    ) -> pd.DataFrame | None:
+        """Fetch hourly production for several type IDs and align on ``validfrom``."""
+        columns: dict[str, pd.Series] = {}
+        for type_id, label in types.items():
+            series = self._fetch_type_series(type_id, classification, start, end)
+            if series is None:
+                continue
+            columns[f"ned_prod_{label}_mw"] = series["mw"]
+            if "emission" in series:
+                columns[f"ned_emission_{label}_kg"] = series["emission"]
+
+        if not columns:
+            return None
+        df = pd.DataFrame(columns).sort_index()
+        return df[~df.index.duplicated(keep="first")]
+
+    def _fetch_type_series(
+        self,
+        type_id: int,
+        classification: int,
+        start: datetime.date,
+        end: datetime.date,
+    ) -> dict[str, pd.Series] | None:
+        """Fetch one NED type ID and return ``{"mw": Series, "emission": Series|None}``."""
+        records = self._fetch_records(type_id, classification, start, end)
+        if not records:
+            return None
+
+        df = pd.DataFrame(records)
+        if "validfrom" not in df.columns or "volume" not in df.columns:
+            return None
+        df["validfrom"] = pd.to_datetime(df["validfrom"])
+        df = df.set_index("validfrom")
+        df["volume"] = pd.to_numeric(df["volume"], errors="coerce")
+
+        mw = (df["volume"] / 1000.0).rename("mw")  # kWh per hour → MW
+        out: dict[str, pd.Series] = {"mw": mw}
+        if "emission" in df.columns:
+            out["emission"] = pd.to_numeric(df["emission"], errors="coerce").rename("emission")
+        return out
+
+    def _fetch_all(self, params: dict) -> list[dict]:
+        """Fetch every page of a NED query (the API caps pages at 200 records).
+
+        Follows ``hydra:view.hydra:next`` until the final page.  A 429 rate-limit
+        response is retried with a short backoff; other errors propagate.
+        """
+        records: list[dict] = []
+        page = 1
+        while True:
+            paged = {**params, "page": page}
+            body: dict = {}
+            for attempt in range(4):
+                try:
+                    resp = requests.get(
+                        _BASE_URL,
+                        headers=self._headers,
+                        params=paged,
+                        timeout=30,
+                    )
+                    if resp.status_code == 429:
+                        time.sleep(5.0 * (attempt + 1))
+                        continue
+                    resp.raise_for_status()
+                    body = resp.json()
+                    break
+                except requests.RequestException as exc:
+                    if attempt == 3:
+                        raise DownloadError(f"NED request failed: {exc}") from exc
+                    time.sleep(2.0 * (attempt + 1))
+            else:
+                raise DownloadError("NED rate-limited after retries")
+
+            records.extend(body.get("hydra:member", []))
+            if not body.get("hydra:view", {}).get("hydra:next"):
+                break
+            page += 1
+            time.sleep(0.3)
+
+        return records
+
+    def _fetch_records(
+        self,
+        type_id: int,
+        classification: int,
+        start: datetime.date,
+        end: datetime.date,
+    ) -> list[dict]:
+        """Fetch raw NED records for one type ID, paged monthly (activity=Providing)."""
         start_dt = dt(start.year, start.month, start.day)
         end_dt = dt(end.year, end.month, end.day, 23, 59, 59)
 
@@ -71,28 +206,48 @@ class NedAdapter(SupplementalDataPort):
         for chunk_start, chunk_end in self._month_chunks(start_dt, end_dt):
             params = {
                 "point": 0,
-                "type": 1,
+                "type": type_id,
                 "granularity": 5,
                 "granularitytimezone": 1,
-                "activity": 1,
+                "activity": 1,  # Providing (production)
+                "classification": classification,
+                "validfrom[after]": chunk_start.strftime("%Y-%m-%d"),
+                "validfrom[strictly_before]": chunk_end.strftime("%Y-%m-%d"),
+            }
+            try:
+                all_records.extend(self._fetch_all(params))
+            except DownloadError as exc:
+                logger.warning("NED type {} request failed: {}", type_id, exc)
+                continue
+
+        return all_records
+
+    # ── Internal helpers (load) ────────────────────────────────────────────────
+
+    def _download_historical(self, start: datetime.date, end: datetime.date) -> pd.DataFrame | None:
+        """Download historical hourly electricity load (consumption), paged monthly.
+
+        Type 59 = ElectricityLoad, activity 2 = Consuming, classification 2 = Current
+        (measured).  Previously this queried ``type=1`` (Wind) which is *production*,
+        not load — causing the ``residual_load`` feature to be trained on wind output
+        and inferred on electricity load.
+        """
+        start_dt = dt(start.year, start.month, start.day)
+        end_dt = dt(end.year, end.month, end.day, 23, 59, 59)
+
+        all_records: list[dict] = []
+        for chunk_start, chunk_end in self._month_chunks(start_dt, end_dt):
+            params = {
+                "point": 0,
+                "type": 59,
+                "granularity": 5,
+                "granularitytimezone": 1,
+                "activity": 2,
                 "classification": 2,
                 "validfrom[after]": chunk_start.strftime("%Y-%m-%d"),
                 "validfrom[strictly_before]": chunk_end.strftime("%Y-%m-%d"),
-                "itemsPerPage": 1000,
             }
-            try:
-                resp = requests.get(
-                    _BASE_URL,
-                    headers=self._headers,
-                    params=params,  # type: ignore[arg-type]
-                    timeout=30,
-                )
-                resp.raise_for_status()
-                records = resp.json().get("hydra:member", [])
-                all_records.extend(records)
-            except requests.RequestException as exc:
-                raise DownloadError(f"NED historical request failed: {exc}") from exc
-            time.sleep(0.3)
+            all_records.extend(self._fetch_all(params))
 
         if not all_records:
             return None

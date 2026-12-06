@@ -242,6 +242,18 @@ class ParquetStore(DataStore):
         df = self._read_parquet(path)
         if df is None or df.empty:
             return None
+        # ``save_supplemental`` flattens the datetime index into the first column
+        # (named after the index, e.g. "validfrom"/"date", or "index" when the
+        # index was unnamed).  Restore it here so the data aligns with the hourly
+        # price/weather frames on join — otherwise the index is a RangeIndex and
+        # every join produces all-NaN columns that are silently dropped/imputed.
+        if not isinstance(df.index, pd.DatetimeIndex):
+            for col in ("validfrom", "date", "index"):
+                if col in df.columns and pd.api.types.is_datetime64_any_dtype(df[col]):
+                    df[col] = pd.to_datetime(df[col])
+                    df = df.set_index(col).sort_index()
+                    df = df[~df.index.duplicated(keep="last")]
+                    break
         return df
 
     # ── Model Artifacts ───────────────────────────────────────────────────────

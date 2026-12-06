@@ -72,6 +72,7 @@ class UpdateDataService:
         self._update_weather(zone, year_list)
         self._update_generation(zone, year_list)
         self._update_supplemental(zone, year_list)
+        self._update_production(zone, year_list)
         self._update_commodity(zone, year_list)
         logger.info("UpdateData complete for zone=%s", zone)
 
@@ -202,6 +203,24 @@ class UpdateDataService:
         forecast_df = self._supplemental_port.download_forecast(zone)
         if forecast_df is not None and not forecast_df.empty:
             self._store.save_supplemental(forecast_df, zone, "forecast")
+
+    # ------------------------------------------------------------------
+    def _update_production(self, zone: str, years: list[int]) -> None:
+        """Download and cache NED production-by-fuel (historical + forecast)."""
+        if self._supplemental_port is None:
+            return
+        start = pd.Timestamp(f"{years[0]}-01-01", tz="UTC").date()
+        end = pd.Timestamp(f"{years[-1]}-12-31", tz="UTC").date()
+
+        prod_hist = self._supplemental_port.download_production(zone, start, end)
+        if prod_hist is not None and not prod_hist.empty:
+            self._store.save_supplemental(prod_hist, zone, "production_hist")
+            logger.info("Saved NED production history (%d rows)", len(prod_hist))
+
+        prod_fc = self._supplemental_port.download_production_forecast(zone)
+        if prod_fc is not None and not prod_fc.empty:
+            self._store.save_supplemental(prod_fc, zone, "production_forecast")
+            logger.info("Saved NED production forecast (%d rows)", len(prod_fc))
 
     # ------------------------------------------------------------------
     def _update_commodity(self, zone: str, years: list[int]) -> None:

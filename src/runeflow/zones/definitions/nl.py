@@ -74,6 +74,7 @@ NL = ZoneConfig(
         "spike_risk",
         "market_structure",
         "generation",
+        "ned_supply",
         "interaction",
     ),
     models=("xgboost_quantile", "extreme_high", "extreme_low"),

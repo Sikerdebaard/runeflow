@@ -68,3 +68,28 @@ class CachingSupplementalAdapter(SupplementalDataPort):
         result = self._inner.download_forecast(zone)
         self._cache.set(key, result)
         return result
+
+    def download_production(
+        self,
+        zone: str,
+        start: datetime.date,
+        end: datetime.date,
+    ) -> pd.DataFrame | None:
+        key = ("production", zone, str(start), str(end))
+        hit, cached = self._cache.get(key)
+        if hit:
+            return cast(pd.DataFrame | None, cached)
+
+        result = self._inner.download_production(zone, start, end)
+        self._cache.set(key, result)
+        return result
+
+    def download_production_forecast(self, zone: str) -> pd.DataFrame | None:
+        key = ("production_forecast", zone)
+        hit, cached = self._cache.get(key)
+        if hit:
+            return cast(pd.DataFrame | None, cached)
+
+        result = self._inner.download_production_forecast(zone)
+        self._cache.set(key, result)
+        return result

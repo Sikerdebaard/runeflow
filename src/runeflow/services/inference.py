@@ -27,6 +27,7 @@ from runeflow.adapters.weather.openmeteo import N_MIXED_ENSEMBLE_MEMBERS
 from runeflow.domain.forecast import ForecastPoint, ForecastResult
 from runeflow.ensemble.condition_gated import ConditionGatedStrategy
 from runeflow.features import INFERENCE_WARMUP_DAYS, build_pipeline
+from runeflow.features.flags import feature_flag_enabled
 from runeflow.models.extreme_high import ExtremeHighModel
 from runeflow.models.extreme_low import ExtremeLowModel
 from runeflow.models.xgboost_quantile import XGBoostQuantileModel
@@ -304,6 +305,28 @@ class InferenceService:
                 "Joined supplemental forecast (%d rows) into deterministic weather",
                 len(ned_forecast),
             )
+
+        # Join NED production forecast (7-day fuel mix) into the deterministic
+        # weather so supply-side features are computed from the forecast for the
+        # near horizon rather than imputed from training means.
+        if feature_flag_enabled("RUNEFLOW_ENABLE_NED_SUPPLY"):
+            prod_forecast = self._load_supplemental(zone, "production_forecast")
+            if prod_forecast is not None:
+                det_weather_df = det_weather.df.copy()
+                det_weather_df = det_weather_df.join(prod_forecast, how="left")
+                from runeflow.domain.weather import WeatherSeries
+
+                det_weather = WeatherSeries(
+                    df=det_weather_df,
+                    source=det_weather.source,
+                    locations=det_weather.locations,
+                    fetched_at=det_weather.fetched_at,
+                )
+                logger.info(
+                    "Joined NED production forecast (%d rows) into deterministic weather",
+                    len(prod_forecast),
+                )
+
         ens_members: list = []
         if deterministic_only:
             logger.info("Deterministic-only mode enabled; skipping ensemble weather download")
@@ -458,6 +481,24 @@ class InferenceService:
             logger.warning("Supplemental cache load failed: %s", exc)
 
         return None
+
+    def _load_supplemental(self, zone: str, key: str) -> pd.DataFrame | None:
+        """Load a supplemental store key and normalise its index to UTC."""
+        try:
+            cached = self._store.load_supplemental(zone, key)
+            if cached is None or cached.empty:
+                return None
+            if not isinstance(cached.index, pd.DatetimeIndex):
+                logger.warning("Supplemental '%s' has non-datetime index, skipping", key)
+                return None
+            if cached.index.tz is None:
+                cached.index = cached.index.tz_localize("UTC")
+            else:
+                cached.index = cached.index.tz_convert("UTC")
+            return cached
+        except Exception as exc:
+            logger.warning("Supplemental '%s' load failed: %s", key, exc)
+            return None
 
     # ------------------------------------------------------------------
     def _load_models(

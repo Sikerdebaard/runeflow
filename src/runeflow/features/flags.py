@@ -20,6 +20,8 @@ FLAG_LABELS: dict[str, str] = {
     "RUNEFLOW_ENABLE_SPREAD_FEATURES": "spread_features",
     "RUNEFLOW_ENABLE_MARKET_STRESS": "market_stress",
     "RUNEFLOW_ENABLE_DATACENTER_PROXY": "datacenter_proxy",
+    "RUNEFLOW_ENABLE_NED_SUPPLY": "ned_supply",
+    "RUNEFLOW_ENABLE_TSO_GENERATION": "tso_generation",
 }
 
 _FALSY = {"0", "false", "no", "off"}

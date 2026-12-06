@@ -145,6 +145,44 @@ _PROFILES: dict[str, _Profile] = {
             "RUNEFLOW_ENABLE_DATACENTER_PROXY": True,
         },
     ),
+    # Production-baseline comparisons for the NED / TSO supply-side blocks.
+    # Each builds on seasonality-only (E1 == current production feature set).
+    "E8": _Profile(
+        key="E8",
+        description="seasonality_plus_ned_supply",
+        flags={
+            "RUNEFLOW_ENABLE_CYCLICAL_TEMPORAL": True,
+            "RUNEFLOW_ENABLE_SPREAD_FEATURES": False,
+            "RUNEFLOW_ENABLE_MARKET_STRESS": False,
+            "RUNEFLOW_ENABLE_DATACENTER_PROXY": False,
+            "RUNEFLOW_ENABLE_NED_SUPPLY": True,
+            "RUNEFLOW_ENABLE_TSO_GENERATION": False,
+        },
+    ),
+    "E9": _Profile(
+        key="E9",
+        description="seasonality_plus_tso_generation",
+        flags={
+            "RUNEFLOW_ENABLE_CYCLICAL_TEMPORAL": True,
+            "RUNEFLOW_ENABLE_SPREAD_FEATURES": False,
+            "RUNEFLOW_ENABLE_MARKET_STRESS": False,
+            "RUNEFLOW_ENABLE_DATACENTER_PROXY": False,
+            "RUNEFLOW_ENABLE_NED_SUPPLY": False,
+            "RUNEFLOW_ENABLE_TSO_GENERATION": True,
+        },
+    ),
+    "E10": _Profile(
+        key="E10",
+        description="seasonality_plus_ned_and_tso",
+        flags={
+            "RUNEFLOW_ENABLE_CYCLICAL_TEMPORAL": True,
+            "RUNEFLOW_ENABLE_SPREAD_FEATURES": False,
+            "RUNEFLOW_ENABLE_MARKET_STRESS": False,
+            "RUNEFLOW_ENABLE_DATACENTER_PROXY": False,
+            "RUNEFLOW_ENABLE_NED_SUPPLY": True,
+            "RUNEFLOW_ENABLE_TSO_GENERATION": True,
+        },
+    ),
 }
 
 

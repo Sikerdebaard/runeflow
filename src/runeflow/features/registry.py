@@ -17,6 +17,7 @@ from .generation import GenerationForecastFeatures
 from .holiday import HolidayFeatures
 from .interaction import PeakInteractionFeatures
 from .market import MarketStructureFeatures
+from .ned_supply import NedSupplyFeatures
 from .precipitation import PrecipitationFeatures
 from .price_lag import PriceLagFeatures
 from .price_regime import PriceRegimeFeatures
@@ -49,6 +50,7 @@ FEATURE_REGISTRY: dict[str, type[FeatureGroup]] = {
     "duck_curve": DuckCurveFeatures,
     "market_structure": MarketStructureFeatures,
     "generation": GenerationForecastFeatures,
+    "ned_supply": NedSupplyFeatures,
     "interaction": PeakInteractionFeatures,
 }
 
@@ -72,6 +74,7 @@ DEFAULT_ORDER = [
     "duck_curve",
     "market_structure",
     "generation",
+    "ned_supply",
     "spike_risk",  # needs temperature + wind_scarcity produced by wind group
     "interaction",
 ]

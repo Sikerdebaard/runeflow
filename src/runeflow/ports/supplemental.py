@@ -31,3 +31,16 @@ class SupplementalDataPort(ABC):
     @abstractmethod
     def supports_zone(self, zone: str) -> bool:
         """Return True if data is available for the given zone."""
+
+    def download_production(
+        self,
+        zone: str,
+        start: datetime.date,
+        end: datetime.date,
+    ) -> pd.DataFrame | None:
+        """Download historical production by fuel type (optional)."""
+        return None
+
+    def download_production_forecast(self, zone: str) -> pd.DataFrame | None:
+        """Download near-term production forecast by fuel type (optional)."""
+        return None

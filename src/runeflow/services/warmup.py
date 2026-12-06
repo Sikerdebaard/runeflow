@@ -15,6 +15,7 @@ import inject
 import pandas as pd
 
 from runeflow.features import INFERENCE_WARMUP_DAYS
+from runeflow.features.flags import feature_flag_enabled
 from runeflow.ports.store import DataStore
 from runeflow.zones.config import ZoneConfig
 
@@ -82,6 +83,33 @@ class WarmupService:
             new_cols = [c for c in commodity.columns if c not in df.columns]
             if new_cols:
                 df = df.join(commodity[new_cols], how="left")
+
+        if feature_flag_enabled("RUNEFLOW_ENABLE_TSO_GENERATION"):
+            gen = self._store.load_generation(zone)
+            if gen is not None and not gen.df.empty:
+                gen_df = gen.df.astype("float64")
+                gen_idx = pd.DatetimeIndex(gen_df.index)
+                gen_df.index = (
+                    gen_idx.tz_localize("UTC") if gen_idx.tz is None else gen_idx.tz_convert("UTC")
+                )
+                # ENTSO-E returns 15-min generation; align to the hourly frame.
+                gen_df = gen_df.resample("1h").mean()
+                new_cols = [c for c in gen_df.columns if c not in df.columns]
+                if new_cols:
+                    df = df.join(gen_df[new_cols], how="left")
+
+        if feature_flag_enabled("RUNEFLOW_ENABLE_NED_SUPPLY"):
+            prod = self._store.load_supplemental(zone, "production_hist")
+            if prod is not None and not prod.empty:
+                prod_idx = pd.DatetimeIndex(prod.index)
+                prod.index = (
+                    prod_idx.tz_localize("UTC")
+                    if prod_idx.tz is None
+                    else prod_idx.tz_convert("UTC")
+                )
+                new_cols = [c for c in prod.columns if c not in df.columns]
+                if new_cols:
+                    df = df.join(prod[new_cols], how="left")
 
         df.sort_index(inplace=True)
         df = df[~df.index.duplicated(keep="first")]

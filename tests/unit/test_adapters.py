@@ -1364,7 +1364,7 @@ class TestNedAdapter:
                 "runeflow.adapters.supplemental.ned.requests.get",
                 side_effect=req_lib.RequestException("timeout"),
             ),
-            pytest.raises(DownloadError, match="NED historical request failed"),
+            pytest.raises(DownloadError, match="NED request failed"),
         ):
             adapter._download_historical(datetime.date(2024, 1, 1), datetime.date(2024, 1, 1))
 
@@ -1435,6 +1435,89 @@ class TestNedAdapter:
         chunks = NedAdapter._month_chunks(dt(2024, 12, 1), dt(2025, 1, 31))
         assert len(chunks) == 2
         assert chunks[0][1] == dt(2025, 1, 1)
+
+    def test_download_production_returns_wide_frame(self, adapter):
+        from unittest.mock import patch
+
+        import pandas as pd
+
+        idx = pd.date_range("2024-01-01", periods=3, freq="h", tz="UTC")
+        fake = {
+            27: {
+                "mw": pd.Series([100.0, 101.0, 102.0], index=idx),
+                "emission": pd.Series([50.0, 51.0, 52.0], index=idx),
+            },
+            18: {"mw": pd.Series([40.0, 41.0, 42.0], index=idx)},
+            19: {"mw": pd.Series([10.0, 10.0, 10.0], index=idx)},
+        }
+        with patch.object(
+            adapter,
+            "_fetch_type_series",
+            side_effect=lambda tid, cls, s, e: fake.get(tid),
+        ):
+            result = adapter.download_production(
+                "NL", datetime.date(2024, 1, 1), datetime.date(2024, 1, 2)
+            )
+
+        assert result is not None
+        assert len(result) == 3
+        assert "ned_prod_total_mw" in result.columns
+        assert "ned_emission_total_kg" in result.columns
+        assert "ned_prod_gas_mw" in result.columns
+        assert "ned_prod_coal_mw" in result.columns
+
+    def test_download_production_unsupported_zone_returns_none(self, adapter):
+        assert (
+            adapter.download_production("DE", datetime.date(2024, 1, 1), datetime.date(2024, 1, 2))
+            is None
+        )
+
+    def test_fetch_all_follows_pagination(self, adapter):
+        from unittest.mock import patch
+
+        page1 = MagicMock()
+        page1.status_code = 200
+        page1.json.return_value = {
+            "hydra:member": [{"a": 1}],
+            "hydra:view": {"hydra:next": "/v1/utilizations?page=2"},
+        }
+        page1.raise_for_status.return_value = None
+        page2 = MagicMock()
+        page2.status_code = 200
+        page2.json.return_value = {"hydra:member": [{"a": 2}]}
+        page2.raise_for_status.return_value = None
+
+        with (
+            patch(
+                "runeflow.adapters.supplemental.ned.requests.get",
+                side_effect=[page1, page2],
+            ),
+            patch("runeflow.adapters.supplemental.ned.time.sleep"),
+        ):
+            records = adapter._fetch_all({"type": 27})
+
+        assert len(records) == 2
+
+    def test_fetch_all_retries_on_429(self, adapter):
+        from unittest.mock import patch
+
+        rate_limited = MagicMock()
+        rate_limited.status_code = 429
+        ok = MagicMock()
+        ok.status_code = 200
+        ok.json.return_value = {"hydra:member": [{"a": 1}]}
+        ok.raise_for_status.return_value = None
+
+        with (
+            patch(
+                "runeflow.adapters.supplemental.ned.requests.get",
+                side_effect=[rate_limited, ok],
+            ),
+            patch("runeflow.adapters.supplemental.ned.time.sleep"),
+        ):
+            records = adapter._fetch_all({"type": 27})
+
+        assert len(records) == 1
 
 
 class TestEntsoeGenerationAdapter:
