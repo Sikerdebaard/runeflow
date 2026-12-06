@@ -311,29 +311,42 @@ class InferenceService:
             # Hard 2-minute cap: ensemble is ~60 MB; a slow server can hold the
             # connection open indefinitely because the per-read socket timeout only
             # fires between individual recv() calls, not over the total transfer.
-            import concurrent.futures as _cf
+            #
+            # Run the download in a *daemon* thread.  A ThreadPoolExecutor worker is
+            # non-daemon, so Python's atexit handler (threading._shutdown) joins it at
+            # interpreter exit — shutdown(wait=False) does not prevent that join, which
+            # blocked the whole process for minutes (or indefinitely) after "Forecast
+            # generated", keeping export/build-site from ever running.  A daemon thread
+            # is abandoned abruptly at exit instead, which is safe here: the thread is
+            # blocked in a network read, not mid-write to the SQLite cache.
+            import threading
 
             _ENSEMBLE_TOTAL_TIMEOUT = 120.0
+            _result_box: dict[str, object] = {}
 
-            def _download_ensemble() -> list:
-                return self._weather_port.download_ensemble_forecast(locations, horizon_days=9)
+            def _download_ensemble() -> None:
+                try:
+                    _result_box["members"] = self._weather_port.download_ensemble_forecast(
+                        locations, horizon_days=9
+                    )
+                except Exception as exc:  # noqa: BLE001 — surfaced via the result box
+                    _result_box["error"] = exc
 
-            _ex = _cf.ThreadPoolExecutor(max_workers=1)
-            _fut = _ex.submit(_download_ensemble)
-            try:
-                ens_members = _fut.result(timeout=_ENSEMBLE_TOTAL_TIMEOUT)
-                logger.info("Ensemble weather: %d members", len(ens_members))
-            except _cf.TimeoutError:
+            _thread = threading.Thread(target=_download_ensemble, daemon=True)
+            _thread.start()
+            _thread.join(timeout=_ENSEMBLE_TOTAL_TIMEOUT)
+            if _thread.is_alive():
                 logger.warning(
                     "Ensemble weather download timed out after %.0fs — using deterministic only",
                     _ENSEMBLE_TOTAL_TIMEOUT,
                 )
                 ens_members = []
-            except Exception as exc:
-                logger.warning("Ensemble weather forecast unavailable: %s", exc)
+            elif "error" in _result_box:
+                logger.warning("Ensemble weather forecast unavailable: %s", _result_box["error"])
                 ens_members = []
-            finally:
-                _ex.shutdown(wait=False)  # abandon hung thread; don't block
+            else:
+                ens_members = _result_box.get("members", [])  # type: ignore[assignment]
+                logger.info("Ensemble weather: %d members", len(ens_members))
 
         # Build forecast timestamps
         now_utc = pd.Timestamp.now("UTC").floor("h")
