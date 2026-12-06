@@ -44,3 +44,16 @@ class SupplementalDataPort(ABC):
     def download_production_forecast(self, zone: str) -> pd.DataFrame | None:
         """Download near-term production forecast by fuel type (optional)."""
         return None
+
+    def download_flows(
+        self,
+        zone: str,
+        start: datetime.date,
+        end: datetime.date,
+    ) -> pd.DataFrame | None:
+        """Download historical cross-border flows (import/export), optional."""
+        return None
+
+    def download_flows_forecast(self, zone: str) -> pd.DataFrame | None:
+        """Download near-term cross-border flow forecast (optional)."""
+        return None

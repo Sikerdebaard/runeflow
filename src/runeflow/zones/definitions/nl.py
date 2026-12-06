@@ -70,6 +70,7 @@ NL = ZoneConfig(
         "renewable_pressure",
         "residual_load",
         "cross_border",
+        "cross_border_flows",
         "duck_curve",
         "spike_risk",
         "market_structure",

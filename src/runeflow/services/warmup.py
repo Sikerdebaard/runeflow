@@ -111,6 +111,19 @@ class WarmupService:
                 if new_cols:
                     df = df.join(prod[new_cols], how="left")
 
+        if feature_flag_enabled("RUNEFLOW_ENABLE_FLOWS"):
+            flows = self._store.load_supplemental(zone, "flows_hist")
+            if flows is not None and not flows.empty:
+                flows_idx = pd.DatetimeIndex(flows.index)
+                flows.index = (
+                    flows_idx.tz_localize("UTC")
+                    if flows_idx.tz is None
+                    else flows_idx.tz_convert("UTC")
+                )
+                new_cols = [c for c in flows.columns if c not in df.columns]
+                if new_cols:
+                    df = df.join(flows[new_cols], how="left")
+
         df.sort_index(inplace=True)
         df = df[~df.index.duplicated(keep="first")]
 

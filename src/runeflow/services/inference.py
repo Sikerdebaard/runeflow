@@ -327,6 +327,25 @@ class InferenceService:
                     len(prod_forecast),
                 )
 
+        # Join NED cross-border flow forecast into the deterministic weather.
+        if feature_flag_enabled("RUNEFLOW_ENABLE_FLOWS"):
+            flows_forecast = self._load_supplemental(zone, "flows_forecast")
+            if flows_forecast is not None:
+                det_weather_df = det_weather.df.copy()
+                det_weather_df = det_weather_df.join(flows_forecast, how="left")
+                from runeflow.domain.weather import WeatherSeries
+
+                det_weather = WeatherSeries(
+                    df=det_weather_df,
+                    source=det_weather.source,
+                    locations=det_weather.locations,
+                    fetched_at=det_weather.fetched_at,
+                )
+                logger.info(
+                    "Joined NED flow forecast (%d rows) into deterministic weather",
+                    len(flows_forecast),
+                )
+
         ens_members: list = []
         if deterministic_only:
             logger.info("Deterministic-only mode enabled; skipping ensemble weather download")

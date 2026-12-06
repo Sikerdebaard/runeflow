@@ -101,6 +101,48 @@ class NedAdapter(SupplementalDataPort):
             end=today + timedelta(days=7),
         )
 
+    def download_flows(
+        self,
+        zone: str,
+        start: datetime.date,
+        end: datetime.date,
+    ) -> pd.DataFrame | None:
+        """Download historical cross-border flows (Import=3 / Export=4) in MW."""
+        if not self.supports_zone(zone):
+            return None
+        import_mw = self._fetch_flow_series(3, classification=2, start=start, end=end)
+        export_mw = self._fetch_flow_series(4, classification=2, start=start, end=end)
+        columns: dict[str, pd.Series] = {}
+        if import_mw is not None:
+            columns["ned_import_mw"] = import_mw
+        if export_mw is not None:
+            columns["ned_export_mw"] = export_mw
+        if not columns:
+            return None
+        df = pd.DataFrame(columns).sort_index()
+        return df[~df.index.duplicated(keep="first")]
+
+    def download_flows_forecast(self, zone: str) -> pd.DataFrame | None:
+        """Download the (day-ahead) cross-border flow forecast in MW."""
+        if not self.supports_zone(zone):
+            return None
+        today = datetime.date.today()
+        import_mw = self._fetch_flow_series(
+            3, classification=1, start=today, end=today + timedelta(days=7)
+        )
+        export_mw = self._fetch_flow_series(
+            4, classification=1, start=today, end=today + timedelta(days=7)
+        )
+        columns: dict[str, pd.Series] = {}
+        if import_mw is not None:
+            columns["ned_import_mw"] = import_mw
+        if export_mw is not None:
+            columns["ned_export_mw"] = export_mw
+        if not columns:
+            return None
+        df = pd.DataFrame(columns).sort_index()
+        return df[~df.index.duplicated(keep="first")]
+
     # ── Internal helpers ──────────────────────────────────────────────────────
 
     def _download_types(
@@ -199,8 +241,14 @@ class NedAdapter(SupplementalDataPort):
         classification: int,
         start: datetime.date,
         end: datetime.date,
+        *,
+        activity: int = 1,
     ) -> list[dict]:
-        """Fetch raw NED records for one type ID, paged monthly (activity=Providing)."""
+        """Fetch raw NED records for one type ID, paged monthly.
+
+        ``activity`` defaults to 1 (Providing); pass 2 (Consuming), 3 (Import) or
+        4 (Export) for the other activity types.
+        """
         start_dt = dt(start.year, start.month, start.day)
         end_dt = dt(end.year, end.month, end.day, 23, 59, 59)
 
@@ -211,7 +259,7 @@ class NedAdapter(SupplementalDataPort):
                 "type": type_id,
                 "granularity": 5,
                 "granularitytimezone": 1,
-                "activity": 1,  # Providing (production)
+                "activity": activity,
                 "classification": classification,
                 "validfrom[after]": chunk_start.strftime("%Y-%m-%d"),
                 "validfrom[strictly_before]": chunk_end.strftime("%Y-%m-%d"),
@@ -223,6 +271,24 @@ class NedAdapter(SupplementalDataPort):
                 continue
 
         return all_records
+
+    def _fetch_flow_series(
+        self,
+        activity: int,
+        classification: int,
+        start: datetime.date,
+        end: datetime.date,
+    ) -> pd.Series | None:
+        """Fetch cross-border flow (Import=3 / Export=4) of ElectricityMix, in MW."""
+        records = self._fetch_records(27, classification, start, end, activity=activity)
+        if not records:
+            return None
+        df = pd.DataFrame(records)
+        if "validfrom" not in df.columns or "volume" not in df.columns:
+            return None
+        df["validfrom"] = pd.to_datetime(df["validfrom"])
+        df = df.set_index("validfrom")
+        return (pd.to_numeric(df["volume"], errors="coerce") / 1000.0).rename("mw")
 
     # ── Internal helpers (load) ────────────────────────────────────────────────
 

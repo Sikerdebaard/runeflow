@@ -73,6 +73,7 @@ class UpdateDataService:
         self._update_generation(zone, year_list)
         self._update_supplemental(zone, year_list)
         self._update_production(zone, year_list)
+        self._update_flows(zone, year_list)
         self._update_commodity(zone, year_list)
         logger.info("UpdateData complete for zone=%s", zone)
 
@@ -198,7 +199,9 @@ class UpdateDataService:
         logger.info("Downloading supplemental data")
         df = self._supplemental_port.download(zone, start, end)
         if df is not None and not df.empty:
-            self._store.save_supplemental(df, zone, "historical")
+            # Full-range re-download: replace, don't merge, so stale rows for
+            # periods the API no longer returns (e.g. pre-2023 load) don't linger.
+            self._store.save_supplemental(df, zone, "historical", merge=False)
 
         forecast_df = self._supplemental_port.download_forecast(zone)
         if forecast_df is not None and not forecast_df.empty:
@@ -214,13 +217,31 @@ class UpdateDataService:
 
         prod_hist = self._supplemental_port.download_production(zone, start, end)
         if prod_hist is not None and not prod_hist.empty:
-            self._store.save_supplemental(prod_hist, zone, "production_hist")
+            self._store.save_supplemental(prod_hist, zone, "production_hist", merge=False)
             logger.info("Saved NED production history (%d rows)", len(prod_hist))
 
         prod_fc = self._supplemental_port.download_production_forecast(zone)
         if prod_fc is not None and not prod_fc.empty:
             self._store.save_supplemental(prod_fc, zone, "production_forecast")
             logger.info("Saved NED production forecast (%d rows)", len(prod_fc))
+
+    # ------------------------------------------------------------------
+    def _update_flows(self, zone: str, years: list[int]) -> None:
+        """Download and cache NED cross-border flows (import/export)."""
+        if self._supplemental_port is None:
+            return
+        start = pd.Timestamp(f"{years[0]}-01-01", tz="UTC").date()
+        end = pd.Timestamp(f"{years[-1]}-12-31", tz="UTC").date()
+
+        flows_hist = self._supplemental_port.download_flows(zone, start, end)
+        if flows_hist is not None and not flows_hist.empty:
+            self._store.save_supplemental(flows_hist, zone, "flows_hist", merge=False)
+            logger.info("Saved NED flow history (%d rows)", len(flows_hist))
+
+        flows_fc = self._supplemental_port.download_flows_forecast(zone)
+        if flows_fc is not None and not flows_fc.empty:
+            self._store.save_supplemental(flows_fc, zone, "flows_forecast")
+            logger.info("Saved NED flow forecast (%d rows)", len(flows_fc))
 
     # ------------------------------------------------------------------
     def _update_commodity(self, zone: str, years: list[int]) -> None:

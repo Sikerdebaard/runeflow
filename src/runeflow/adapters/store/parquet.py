@@ -100,6 +100,10 @@ class ParquetStore(DataStore):
             return None
         if "date" in df.columns:
             df = df.set_index("date")
+        # Drop DST-fallback duplicate timestamps (02:00 appears twice on the
+        # clock-change day); they break downstream joins with "cannot reindex
+        # on an axis with duplicate labels".
+        df = df[~df.index.duplicated(keep="first")]
         return WeatherSeries(
             locations=tuple(),
             df=df,
@@ -177,6 +181,7 @@ class ParquetStore(DataStore):
             return None
         if "date" in df.columns:
             df = df.set_index("date")
+        df = df[~df.index.duplicated(keep="first")]
         return WeatherSeries(
             locations=tuple(),
             df=df,
@@ -225,15 +230,23 @@ class ParquetStore(DataStore):
 
     # ── Supplemental ──────────────────────────────────────────────────────────
 
-    def save_supplemental(self, df: pd.DataFrame, zone: str, key: str) -> None:
+    def save_supplemental(
+        self,
+        df: pd.DataFrame,
+        zone: str,
+        key: str,
+        *,
+        merge: bool = True,
+    ) -> None:
         path = self._supplemental_path(zone, key)
-        existing = self._read_parquet(path)
         save_df = df.reset_index()
-        if existing is not None and not existing.empty:
-            save_df = pd.concat([existing.reset_index(drop=True), save_df], ignore_index=True)
-            idx_col = save_df.columns[0]
-            save_df.drop_duplicates(subset=[idx_col], keep="last", inplace=True)
-            save_df.sort_values(idx_col, inplace=True)
+        if merge:
+            existing = self._read_parquet(path)
+            if existing is not None and not existing.empty:
+                save_df = pd.concat([existing.reset_index(drop=True), save_df], ignore_index=True)
+                idx_col = save_df.columns[0]
+                save_df.drop_duplicates(subset=[idx_col], keep="last", inplace=True)
+                save_df.sort_values(idx_col, inplace=True)
         save_df.reset_index(drop=True, inplace=True)
         self._write_parquet(path, save_df, source=key, zone=zone)
 

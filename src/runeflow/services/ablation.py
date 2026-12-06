@@ -183,6 +183,19 @@ _PROFILES: dict[str, _Profile] = {
             "RUNEFLOW_ENABLE_TSO_GENERATION": True,
         },
     ),
+    "E11": _Profile(
+        key="E11",
+        description="seasonality_plus_cross_border_flows",
+        flags={
+            "RUNEFLOW_ENABLE_CYCLICAL_TEMPORAL": True,
+            "RUNEFLOW_ENABLE_SPREAD_FEATURES": False,
+            "RUNEFLOW_ENABLE_MARKET_STRESS": False,
+            "RUNEFLOW_ENABLE_DATACENTER_PROXY": False,
+            "RUNEFLOW_ENABLE_NED_SUPPLY": False,
+            "RUNEFLOW_ENABLE_TSO_GENERATION": False,
+            "RUNEFLOW_ENABLE_FLOWS": True,
+        },
+    ),
 }
 
 

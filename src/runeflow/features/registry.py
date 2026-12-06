@@ -12,6 +12,7 @@ from .base import FeatureGroup, FeaturePipeline
 from .cloud import CloudRadiationFeatures
 from .commodity import CommodityPriceFeatures
 from .cross_border import CrossBorderFeatures
+from .cross_border_flows import CrossBorderFlowFeatures
 from .duck_curve import DuckCurveFeatures
 from .generation import GenerationForecastFeatures
 from .holiday import HolidayFeatures
@@ -47,6 +48,7 @@ FEATURE_REGISTRY: dict[str, type[FeatureGroup]] = {
     "renewable_pressure": RenewablePressureFeatures,
     "residual_load": ResidualLoadFeatures,
     "cross_border": CrossBorderFeatures,
+    "cross_border_flows": CrossBorderFlowFeatures,
     "duck_curve": DuckCurveFeatures,
     "market_structure": MarketStructureFeatures,
     "generation": GenerationForecastFeatures,
@@ -71,6 +73,7 @@ DEFAULT_ORDER = [
     "renewable_pressure",
     "residual_load",
     "cross_border",
+    "cross_border_flows",
     "duck_curve",
     "market_structure",
     "generation",

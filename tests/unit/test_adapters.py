@@ -1519,6 +1519,35 @@ class TestNedAdapter:
 
         assert len(records) == 1
 
+    def test_download_flows_returns_frame(self, adapter):
+        from unittest.mock import patch
+
+        import pandas as pd
+
+        idx = pd.date_range("2024-01-01", periods=3, freq="h", tz="UTC")
+        with patch.object(
+            adapter,
+            "_fetch_flow_series",
+            side_effect=lambda activity, classification, start, end: {
+                3: pd.Series([100.0, 101.0, 102.0], index=idx),
+                4: pd.Series([150.0, 151.0, 152.0], index=idx),
+            }.get(activity),
+        ):
+            result = adapter.download_flows(
+                "NL", datetime.date(2024, 1, 1), datetime.date(2024, 1, 2)
+            )
+
+        assert result is not None
+        assert len(result) == 3
+        assert "ned_import_mw" in result.columns
+        assert "ned_export_mw" in result.columns
+
+    def test_download_flows_unsupported_zone_returns_none(self, adapter):
+        assert (
+            adapter.download_flows("DE", datetime.date(2024, 1, 1), datetime.date(2024, 1, 2))
+            is None
+        )
+
 
 class TestEntsoeGenerationAdapter:
     """Tests for adapters/generation/entsoe.py."""

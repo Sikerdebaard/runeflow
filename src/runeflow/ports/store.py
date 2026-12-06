@@ -91,7 +91,14 @@ class DataStore(ABC):
     # ── Supplemental ──────────────────────────────────────────────────────────
 
     @abstractmethod
-    def save_supplemental(self, df: pd.DataFrame, zone: str, key: str) -> None: ...
+    def save_supplemental(
+        self,
+        df: pd.DataFrame,
+        zone: str,
+        key: str,
+        *,
+        merge: bool = True,
+    ) -> None: ...
 
     @abstractmethod
     def load_supplemental(self, zone: str, key: str) -> pd.DataFrame | None: ...
