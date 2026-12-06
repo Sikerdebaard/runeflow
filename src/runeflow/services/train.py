@@ -42,6 +42,9 @@ VALIDATION_GAP_DAYS = 7
 # last recorded MAE. This is a cheap safety net (validation windows differ per
 # run); the ablation backtest remains the authoritative comparison.
 PROMOTION_MAX_REGRESSION_PCT = 0.15
+# After this many days a stale model is replaced unconditionally so that
+# regime shifts are captured even when new validation MAE looks worse.
+PROMOTION_MAX_MODEL_AGE_DAYS = 30
 
 # Recency weighting parameters (timestamp-only; never derived from the target).
 # These are shared between the weighting function and the training log so the
@@ -344,6 +347,18 @@ class TrainService:
         if current_mae is None or new_mae is None:
             return {"promoted": True, "promotion_reason": "no_comparable_baseline"}
 
+        # Force promotion when the deployed model is too old regardless of MAE,
+        # so that regime shifts are captured even if recent validation looks worse.
+        model_age_days = self._current_deployed_age_days(zone)
+        if model_age_days is not None and model_age_days > PROMOTION_MAX_MODEL_AGE_DAYS:
+            return {
+                "promoted": True,
+                "promotion_reason": (
+                    f"model_age={model_age_days:.0f}d > {PROMOTION_MAX_MODEL_AGE_DAYS}d;"
+                    " forced refresh"
+                ),
+            }
+
         threshold = current_mae * (1.0 + PROMOTION_MAX_REGRESSION_PCT)
         if new_mae > threshold:
             return {
@@ -369,3 +384,22 @@ class TrainService:
         if last.empty:
             return None
         return float(last.iloc[-1])
+
+    def _current_deployed_age_days(self, zone: str) -> float | None:
+        """Days since the currently deployed model was trained, or None."""
+        sidecar = self._store.load_supplemental(zone, "train_result")
+        if sidecar is None or sidecar.empty:
+            return None
+        if "trained_at" not in sidecar.columns:
+            return None
+        last = sidecar["trained_at"].dropna()
+        if last.empty:
+            return None
+        try:
+            trained_at = pd.Timestamp(last.iloc[-1])
+            if trained_at.tzinfo is None:
+                trained_at = trained_at.tz_localize("UTC")
+            age = (pd.Timestamp.now("UTC") - trained_at).total_seconds() / 86_400
+            return float(age)
+        except Exception:
+            return None

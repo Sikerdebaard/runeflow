@@ -248,6 +248,15 @@ cd /app
 
 IFS=',' read -ra ZONE_ARRAY <<< "$ZONES"
 
+# When run-inference.sh (the full training pipeline) is active, run inference
+# in deterministic-only mode to avoid spawning 91 joblib workers that compete
+# with the full run's ensemble workers and freeze both pipelines for hours.
+INFER_EXTRA_FLAGS=""
+if ! flock -n /tmp/runeflow-inference.lock true 2>/dev/null; then
+    INFER_EXTRA_FLAGS="--deterministic-only"
+    echo "[$TIMESTAMP] Full run in progress — using deterministic-only inference" >> "$LOGFILE"
+fi
+
 echo "[$TIMESTAMP] ── Price-update inference run (no retrain) ── zones=${ZONES}" >> "$LOGFILE"
 
 FAILED_ZONES=()
@@ -271,7 +280,8 @@ for ZONE in "${ZONE_ARRAY[@]}"; do
         echo "[$TIMESTAMP] WARNING: [$ZONE] Warmup had issues, continuing..." | tee -a "$ZONE_LOGFILE" >> "$LOGFILE"
 
     echo "[$TIMESTAMP] [$ZONE] Running inference..." | tee -a "$ZONE_LOGFILE" >> "$LOGFILE"
-    runeflow inference --zone "$ZONE" >> "$LOGFILE" 2>&1 || {
+    # shellcheck disable=SC2086
+    runeflow inference --zone "$ZONE" $INFER_EXTRA_FLAGS >> "$LOGFILE" 2>&1 || {
         TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
         echo "[$TIMESTAMP] ERROR: [$ZONE] Inference failed — skipping." | tee -a "$ZONE_LOGFILE" >> "$LOGFILE"
         FAILED_ZONES+=("$ZONE")
