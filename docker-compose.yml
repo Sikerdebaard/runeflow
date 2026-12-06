@@ -27,6 +27,9 @@ services:
       # Required: ENTSO-E API key
       - ENTSOE=${ENTSOE}
 
+      # NED (Nationaal Energie Dashboard) API key — NL load/production data
+      - NED=${NED}
+
       # Optional: Configuration
       - ZONES=${ZONES:-ALL}
       - PRICE_PROVIDER=${TARIFF_PRICE_PROVIDER:-wholesale}
@@ -90,6 +93,9 @@ services:
     environment:
       # Required: ENTSO-E API key
       - ENTSOE=${ENTSOE}
+
+      # NED (Nationaal Energie Dashboard) API key — NL load/production data
+      - NED=${NED}
 
       # Optional: Configuration
       - ZONES=${ZONES:-ALL}
