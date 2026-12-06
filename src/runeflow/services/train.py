@@ -123,7 +123,7 @@ class TrainService:
         ext_low_metrics = ext_low.train(X_train_imp, y_train, X_val_imp, y_val, sample_weight)
 
         spike_clf: SpikeClassifierModel | None = None
-        if feature_flag_enabled("RUNEFLOW_ENABLE_SPIKE_CLASSIFIER"):
+        if feature_flag_enabled("RUNEFLOW_ENABLE_SPIKE_CLASSIFIER", default=True):
             spike_clf = SpikeClassifierModel()
             spike_clf.train(X_train_imp, y_train, X_val_imp, y_val, sample_weight)
 

@@ -533,7 +533,7 @@ class InferenceService:
 
     def _load_spike_classifier(self, zone: str) -> SpikeClassifierModel | None:
         """Load the spike classifier if the feature flag is enabled and it is trained."""
-        if not feature_flag_enabled("RUNEFLOW_ENABLE_SPIKE_CLASSIFIER"):
+        if not feature_flag_enabled("RUNEFLOW_ENABLE_SPIKE_CLASSIFIER", default=True):
             return None
         clf = SpikeClassifierModel()
         if clf.load(self._store, zone):

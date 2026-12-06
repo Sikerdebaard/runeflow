@@ -44,6 +44,7 @@ services:
       - RUNEFLOW_ENABLE_SPREAD_FEATURES=${RUNEFLOW_ENABLE_SPREAD_FEATURES:-0}
       - RUNEFLOW_ENABLE_MARKET_STRESS=${RUNEFLOW_ENABLE_MARKET_STRESS:-0}
       - RUNEFLOW_ENABLE_DATACENTER_PROXY=${RUNEFLOW_ENABLE_DATACENTER_PROXY:-0}
+      - RUNEFLOW_ENABLE_SPIKE_CLASSIFIER=${RUNEFLOW_ENABLE_SPIKE_CLASSIFIER:-1}
 
       # Optional: Self-hosted Open-Meteo (see --profile open-meteo)
       # Both deterministic (ifs025) and ensemble (ifs025_ensemble) data can be
@@ -107,6 +108,7 @@ services:
       - RUNEFLOW_ENABLE_SPREAD_FEATURES=${RUNEFLOW_ENABLE_SPREAD_FEATURES:-0}
       - RUNEFLOW_ENABLE_MARKET_STRESS=${RUNEFLOW_ENABLE_MARKET_STRESS:-0}
       - RUNEFLOW_ENABLE_DATACENTER_PROXY=${RUNEFLOW_ENABLE_DATACENTER_PROXY:-0}
+      - RUNEFLOW_ENABLE_SPIKE_CLASSIFIER=${RUNEFLOW_ENABLE_SPIKE_CLASSIFIER:-1}
 
       # Optional: Self-hosted Open-Meteo (see --profile open-meteo)
       # Both deterministic (ifs025) and ensemble (ifs025_ensemble) data can be
