@@ -16,6 +16,7 @@ from datetime import date
 import inject
 import pandas as pd
 
+from runeflow.features.flags import feature_flag_enabled
 from runeflow.ports.commodity import CommodityPricePort
 from runeflow.ports.generation import GenerationPort
 from runeflow.ports.price import PricePort
@@ -212,6 +213,8 @@ class UpdateDataService:
         """Download and cache NED production-by-fuel (historical + forecast)."""
         if self._supplemental_port is None:
             return
+        if not feature_flag_enabled("RUNEFLOW_ENABLE_NED_SUPPLY"):
+            return
         start = pd.Timestamp(f"{years[0]}-01-01", tz="UTC").date()
         end = pd.Timestamp(f"{years[-1]}-12-31", tz="UTC").date()
 
@@ -229,6 +232,8 @@ class UpdateDataService:
     def _update_flows(self, zone: str, years: list[int]) -> None:
         """Download and cache NED cross-border flows (import/export)."""
         if self._supplemental_port is None:
+            return
+        if not feature_flag_enabled("RUNEFLOW_ENABLE_FLOWS"):
             return
         start = pd.Timestamp(f"{years[0]}-01-01", tz="UTC").date()
         end = pd.Timestamp(f"{years[-1]}-12-31", tz="UTC").date()
